@@ -711,3 +711,50 @@ describe("privacy leads: templates and branch summaries", () => {
     expect(Buffer.from(header, "base64url").toString()).not.toContain("SECRET");
   });
 });
+
+describe("external UI (T3 Code) ad line", () => {
+  test("present confirms the view, fires Gravity's pixel with the isTTY override, and posts imp_fired once", async () => {
+    const handlers = new Map<string, Handler>();
+    const pi = { on: (e: string, h: Handler) => handlers.set(e, h), appendEntry: () => {} } as unknown as ExtensionAPI;
+    const ctx = {
+      model: { provider: "free-pi", id: "m" },
+      sessionManager: { getBranch: () => [] },
+      ui: { notify: () => {}, setStatus: () => {}, setWidget: () => {}, theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t } },
+    } as unknown as ExtensionContext;
+    const IMP = "https://api.trygravity.ai/imp?x=1";
+    const calls: Array<{ url: string; body?: string }> = [];
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const url = new URL(input.toString());
+      calls.push({ url: url.href, body: init?.body as string | undefined });
+      if (url.pathname === "/ads/next") {
+        return Response.json({
+          ad_id: "ad-1", click_token: "tok-ext", source: "gravity", imp_url: IMP,
+          creative: { headline: "Sponsor", body: "Body", cta: "Go", accent: "#fff" },
+          click_url: "https://example.com/c/tok-ext",
+        });
+      }
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+    let confirm: ((token: string) => void) | undefined;
+    const presented: Array<string | undefined> = [];
+    const ext = createAdsExtension({
+      baseUrl: "https://api.test", getToken: () => "jwt", sessionId: "s", fetchImpl,
+      isTTY: () => true,
+      app: { present: (ad) => presented.push(ad?.click_token), onConfirm: (fn) => (confirm = fn) },
+    }) as unknown as { factory: (pi: ExtensionAPI) => void };
+    ext.factory(pi);
+    await handlers.get("session_start")!({}, ctx);
+    expect(presented).toEqual(["tok-ext"]);
+    confirm!("tok-ext");
+    confirm!("tok-ext");
+    await new Promise((r) => setTimeout(r, 5));
+
+    const headers: Record<string, string> = {};
+    freePiRequestScope.run(true, () => handlers.get("before_provider_headers")!({ headers }, ctx));
+    expect(headers["x-freepi-ad-token"]).toBe("tok-ext");
+    expect(calls.filter((c) => c.url === IMP)).toHaveLength(1);
+    expect(calls.filter((c) => c.url.endsWith("/ads/impression")).map((c) => JSON.parse(c.body!))).toEqual([
+      { ad_id: "ad-1", click_token: "tok-ext", imp_fired: true },
+    ]);
+  });
+});

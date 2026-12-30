@@ -13,8 +13,49 @@ import { HELP_TEXT, versionLine } from "./cli-text";
 
 export { HELP_TEXT, versionLine };
 
+/** `--mode` values, the same as pi's. */
+export const HEADLESS_MODES = ["text", "json", "rpc"] as const;
+export type HeadlessMode = (typeof HEADLESS_MODES)[number];
+
+/** Pi's own flags that programs driving `pi --mode rpc` pass (T3 Code does). Accepted only together with --mode. */
+export interface HeadlessFlags {
+  /** `--no-session`: keep the session in memory, write no file. */
+  noSession?: boolean;
+  /** `--offline`: pi's switch for its own startup network calls. Freepi's sign-in and model list still load. */
+  offline?: boolean;
+  /** `--extension <path>`, repeatable. */
+  extensions?: string[];
+  /** `--no-extensions`: skip the user's extensions and MCP servers; `--extension` paths still load. */
+  noExtensions?: boolean;
+  /** `--no-tools`: the model gets no tools at all. */
+  noTools?: boolean;
+  /** `--approve` / `--no-approve`: trust this folder's project settings for this run only. */
+  approve?: boolean;
+}
+
+const HEADLESS_SWITCHES: Record<string, HeadlessFlags> = {
+  "--no-session": { noSession: true },
+  "--offline": { offline: true },
+  "--no-extensions": { noExtensions: true },
+  "-ne": { noExtensions: true },
+  "--no-tools": { noTools: true },
+  "-nt": { noTools: true },
+  "--approve": { approve: true },
+  "-a": { approve: true },
+  "--no-approve": { approve: false },
+  "-na": { approve: false },
+};
+
+/** `--session` takes a session file as well as an id in --mode runs. Session ids never contain these. */
+export function isSessionPath(value: string): boolean {
+  return /[\\/]/.test(value) || value.endsWith(".jsonl");
+}
+
 export type CliCommand =
   | { kind: "run" }
+  /** `--mode`: run without the terminal UI. `messages` are the prompt arguments (always empty for rpc). */
+  | { kind: "headless"; mode: HeadlessMode; messages: string[]; flags: HeadlessFlags }
+  | { kind: "invalid"; message: string }
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "logout" }
@@ -40,11 +81,44 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
   else if (first === "--version" || first === "-v") kind = "version";
   else if (first === "logout") kind = "logout";
   else {
-    // --session / -c / --continue / --resume / --new / --ref / --src / --model are run flags.
+    // --session / -c / --continue / --resume / --new / --ref / --src / --model / --mode are run flags.
     // Anything else is unknown so a typo cannot start a token-burning session.
+    // Prompt arguments are accepted only together with --mode, for the same reason.
+    let modeFlag: { value: string | undefined } | undefined;
+    const messages: string[] = [];
+    const flags: HeadlessFlags = {};
+    let modeOnlyArg: string | undefined;
     let i = 0;
     while (i < argv.length) {
       const arg = argv[i] as string;
+      if (arg === "--mode") {
+        const next = argv[i + 1];
+        const value = next && !next.startsWith("-") ? next : undefined;
+        modeFlag ??= { value };
+        i += value === undefined ? 1 : 2;
+        continue;
+      }
+      if (arg.startsWith("--mode=")) {
+        modeFlag ??= { value: arg.slice("--mode=".length) || undefined };
+        i += 1;
+        continue;
+      }
+      const headlessSwitch = Object.hasOwn(HEADLESS_SWITCHES, arg) ? HEADLESS_SWITCHES[arg] : undefined;
+      if (headlessSwitch) {
+        modeOnlyArg ??= arg;
+        Object.assign(flags, headlessSwitch);
+        i += 1;
+        continue;
+      }
+      if (arg === "--extension" || arg === "-e" || arg.startsWith("--extension=")) {
+        modeOnlyArg ??= arg;
+        const inline = arg.startsWith("--extension=");
+        const path = inline ? arg.slice("--extension=".length) : argv[i + 1];
+        if (!path || (!inline && path.startsWith("-"))) return { kind: "invalid", message: `${arg} needs a path` };
+        (flags.extensions ??= []).push(path);
+        i += inline ? 1 : 2;
+        continue;
+      }
       if (arg === "-c" || arg === "--continue" || arg === "--resume" || arg === "--new" || arg === "--device-login") {
         i += 1;
         continue;
@@ -67,9 +141,31 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
         i += 1;
         continue;
       }
+      if (!arg.startsWith("-")) {
+        messages.push(arg);
+        i += 1;
+        continue;
+      }
       return { kind: "unknown", arg };
     }
-    return { kind: "run" };
+    if (!modeFlag) {
+      const stray = modeOnlyArg ?? messages[0];
+      return stray === undefined ? { kind: "run" } : { kind: "unknown", arg: stray };
+    }
+    const mode = HEADLESS_MODES.find((m) => m === modeFlag.value);
+    if (!mode) {
+      return {
+        kind: "invalid",
+        message: modeFlag.value === undefined ? "--mode needs a value: text, json or rpc" : `invalid --mode "${modeFlag.value}": use text, json or rpc`,
+      };
+    }
+    if (mode === "rpc" && messages.length > 0) {
+      return { kind: "invalid", message: `--mode rpc reads its prompts from stdin; unexpected argument "${messages[0]}"` };
+    }
+    if (flags.noSession && argv.some((a) => a === "--session" || a.startsWith("--session=") || a === "-c" || a === "--continue" || a === "--resume")) {
+      return { kind: "invalid", message: "--no-session cannot be combined with --session or --continue" };
+    }
+    return { kind: "headless", mode, messages, flags };
   }
 
   if (rest.length > 0) return { kind: "unknown", arg: rest[0] as string };

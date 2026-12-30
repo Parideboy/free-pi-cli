@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { adWidget } from "./style";
-import { noteRenderedAd, takeRenderedAdToken } from "./turn";
+import { noteRenderedAd, startTurn, takeRenderedAdToken } from "./turn";
 
 const theme = { fg: (_: string, t: string) => t, bold: (t: string) => t } as never;
 
@@ -17,4 +17,11 @@ test("widget reports painted only on the first non-empty render", () => {
   w.render(80);
   w.render(80);
   expect(n).toBe(1);
+});
+
+test("a new turn needs its own rendered ad", () => {
+  noteRenderedAd("tok-2");
+  expect(takeRenderedAdToken()).toBe("tok-2");
+  startTurn();
+  expect(takeRenderedAdToken()).toBeUndefined();
 });

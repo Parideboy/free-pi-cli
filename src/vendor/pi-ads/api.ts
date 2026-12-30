@@ -30,6 +30,8 @@ export interface AdsDeps {
   onMe?: (me: MeResponse) => void;
   /** Whether stdout is a real terminal; defaults to `process.stdout.isTTY === true`. Tests override it. */
   isTTY?: () => boolean;
+  /** The caller draws the ad itself and reports when it is on screen; both the completion token and the impression follow that report. */
+  presentAd?: (ad: AdNextResponse | undefined, ctx: ExtensionContext) => void;
 }
 
 // "Never block the chat turn" needs a clock, not just a catch: a hung socket
@@ -61,6 +63,7 @@ async function authedFetch(deps: AdsDeps, path: string, init?: RequestInit): Pro
             "x-client-arch": arch(),
             // Layout version of the rendered ad card (2 = right-aligned CTA + hover
             // highlight); the server maps it to a per-layout Gravity placement id.
+            // Always send it, including when another UI (T3 Code's status line) draws the ad.
             "x-ad-layout": "2",
             ...localeHeaders(),
             ...gravityHeader(deps),

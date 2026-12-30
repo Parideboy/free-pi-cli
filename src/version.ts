@@ -4,3 +4,5 @@
 import pkg from "../package.json";
 
 export const CLI_VERSION: string = pkg.version;
+/** The pi SDK this build runs on (pinned to an exact version in package.json). */
+export const PI_VERSION: string = pkg.dependencies["@earendil-works/pi-coding-agent"];

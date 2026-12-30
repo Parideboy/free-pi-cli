@@ -5,6 +5,7 @@
 //
 // cwd: the built-in tools run in `ctx.cwd || cwd` (pi bash.js:174, read.js:73),
 // so the session's cwd wins; the process cwd is only pi's own fallback.
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +63,23 @@ export function normalizeShellPath(
   if (p.startsWith("~/") || (platform === "win32" && p.startsWith("~\\"))) return join(home, p.slice(2));
   if (/^file:\/\//.test(p)) return fileURLToPath(p);
   return p;
+}
+
+/**
+ * `shellPath` from settings.json in Freepi's agent dir. Freepi builds pi's settings itself and does not load that file, so
+ * without this a bash outside Program Files is never found on Windows and pi falls back to System32\\bash.exe, the WSL
+ * launcher, which fails when WSL is off. A path that does not exist is ignored.
+ */
+export function userShellPath(agentDir: string | undefined): string | undefined {
+  if (!agentDir) return undefined;
+  try {
+    const raw = (JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as { shellPath?: unknown } | null)?.shellPath;
+    if (typeof raw !== "string" || !raw) return undefined;
+    const path = normalizeShellPath(raw);
+    return existsSync(path) ? path : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const BASH_BG_PARAMS = Type.Object({

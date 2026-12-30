@@ -12,7 +12,7 @@ import {
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getAttributionPath, loadAttribution, mergeAttribution, saveAttribution } from "./attribution";
-import { parseAttributionFlags, parseImportFlag, parseModelFlag, parseRedeemFlag } from "./cli-args";
+import { isSessionPath, parseAttributionFlags, parseImportFlag, parseModelFlag, parseRedeemFlag } from "./cli-args";
 import { redeemCode } from "./redeem-tool";
 import { applyStartModel } from "./default-model";
 import { splitCatalogModels } from "./provider";
@@ -128,6 +128,8 @@ export interface RunDeps {
    */
   prepareSwitchIn?: (req: { jwt: string; model?: string }) => Promise<string | "aborted" | "declined" | undefined>;
   stdinIsTTY?: boolean;
+  /** `--mode` run (headless.ts): stdout belongs to the caller, so no exit card and no "start it again" lines. */
+  headless?: boolean;
   /** Environment and platform used to decide whether a browser sign-in is possible. Default: the process's. */
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
@@ -579,7 +581,7 @@ export async function run(deps: RunDeps, argv: readonly string[] = process.argv)
     deps.log(resumeFlags.sessionError);
     return 1;
   }
-  if (resumeFlags.session) {
+  if (resumeFlags.session && !(deps.headless && isSessionPath(resumeFlags.session))) {
     const invalid = validateSessionId(resumeFlags.session);
     if (invalid) {
       deps.log(invalid);
@@ -1041,7 +1043,8 @@ export async function run(deps: RunDeps, argv: readonly string[] = process.argv)
   const refillSession: RefillCardSession = sessionFromStats(startRefill);
   // Skip the redundant "Your credits are back" startup note when the footer already shows credits.
   const creditsBack = startRefill && !me?.visible_allowance ? formatCreditsBackNudge(startRefill) : undefined;
-  if (creditsBack) {
+  // --mode has no screen for the refill card, so it is neither printed nor reported as shown.
+  if (creditsBack && !deps.headless) {
     note(`\n${creditsBack}`);
     void reportRefillCardShown({ baseUrl: deps.baseUrl, jwt });
   }
@@ -1295,7 +1298,7 @@ export async function run(deps: RunDeps, argv: readonly string[] = process.argv)
   // After an update, show a framed what's-new card once inside the TUI (never
   // doubled with an in-TUI pre-update offer on the same launch, and only once
   // startup has passed all abortable prompts).
-  const whatsNewSpec = updateOfferSpec ? undefined : maybeWhatsNewSpec(CLI_VERSION, deps.agentDir);
+  const whatsNewSpec = updateOfferSpec || deps.headless ? undefined : maybeWhatsNewSpec(CLI_VERSION, deps.agentDir);
   const whatsNewCard = whatsNewSpec ? formatWhatsNewCard(whatsNewSpec) : undefined;
 
   // Dispatch at most one background update once the final account and versionCheck are settled.
@@ -1340,7 +1343,7 @@ export async function run(deps: RunDeps, argv: readonly string[] = process.argv)
       adContext,
       guest: Boolean(me?.guest),
       startupMe: me ? { me, jwt, at: meAt } : undefined,
-      refillCard: refillSession,
+      refillCard: deps.headless ? undefined : refillSession,
       allowanceLine: allowanceLine(),
       guestHandoffVariant,
       choiceArm: me?.choice_prompts_arm,
@@ -1415,6 +1418,8 @@ export async function run(deps: RunDeps, argv: readonly string[] = process.argv)
     if (updateResumeAttempted) reportUpdateResume(deps, jwt, "relaunch_crash");
     throw launchError;
   }
+
+  if (deps.headless) return 0;
 
   const endRefill = await fetchRefillStats(deps.baseUrl, jwt).catch(() => undefined);
   const exitCard = formatExitRefillCard(refillSession, endRefill);

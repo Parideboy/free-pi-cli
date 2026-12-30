@@ -104,6 +104,11 @@ describe("session lease headers", () => {
 
     expect(headers[0]?.get("x-ad-layout")).toBe("2");
     expect(headers[1]?.get("x-ad-layout")).toBeNull(); // /ads/impression carries no layout header
+
+    // An external UI (T3 Code draws the ad as a status line) still gets the same placement id.
+    headers.length = 0;
+    await fetchAdNext({ ...deps(fetchImpl), presentAd: () => {} }, "banner");
+    expect(headers[0]?.get("x-ad-layout")).toBe("2");
   });
 });
 
