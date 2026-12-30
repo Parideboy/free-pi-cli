@@ -3,6 +3,7 @@
 // fetch failure both clear the widget outright — never a stale or half-drawn
 // frame, never anything that blocks the chat turn.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AdNextResponse } from "@freepi/shared";
 import type { Config } from "./config";
 import type { AdsDeps, AdTrigger } from "./api";
 import { noteRenderedAd } from "./turn";
@@ -24,6 +25,10 @@ export interface BannerRendererOptions {
 }
 
 export interface BannerRenderer {
+  /** The ad with this click token was presented by the host UI: earn this turn's completion token. */
+  confirmAdViewed(clickToken: string): boolean;
+  /** Report the impression (and fire Gravity's pixel) for an ad presented by the host UI, once. */
+  reportAdImpression(deps: AdsDeps, clickToken: string): Promise<boolean>;
   /** Fetch + show the banner slot. The widget lays itself out at the width pi renders it at. */
   render(deps: AdsDeps, ctx: ExtensionContext, config: Config, trigger?: AdTrigger, prompt?: string, opts?: { noContext?: boolean; isCurrent?: () => boolean; onFailed?: () => void }): Promise<void>;
 }
@@ -38,8 +43,25 @@ export interface BannerRenderer {
 export function createBannerRenderer(opts: BannerRendererOptions = {}): BannerRenderer {
   let lastPostedToken: string | undefined;
   const screen = opts.screen ?? {};
+  let presented: AdNextResponse | undefined;
+  const shownAd = (clickToken: string): AdNextResponse | undefined => {
+    const ad = presented;
+    return ad && ad.click_token === clickToken ? ad : undefined;
+  };
 
   return {
+    confirmAdViewed(clickToken) {
+      if (!shownAd(clickToken)) return false;
+      noteRenderedAd(clickToken);
+      return true;
+    },
+    async reportAdImpression(deps, clickToken) {
+      const ad = shownAd(clickToken);
+      if (!ad || lastPostedToken === clickToken) return false;
+      lastPostedToken = clickToken;
+      await postImpression(deps, ad.ad_id, clickToken, fireGravityImpression(deps, ad));
+      return true;
+    },
     async render(deps, ctx, config, trigger, prompt, per) {
       // Startup waits for the launch request, so that one is not retried: the first message asks again instead (index.ts).
       const mayRetry = () => trigger !== "launch" && opts.isActive?.() !== false && per?.isCurrent?.() === true;
@@ -47,6 +69,15 @@ export function createBannerRenderer(opts: BannerRendererOptions = {}): BannerRe
       if (opts.isActive && !opts.isActive()) return;
       // A response for an earlier turn (the user has since moved to a BYO-only turn) is dropped, not painted.
       if (per?.isCurrent && !per.isCurrent()) return;
+      if (deps.presentAd) {
+        presented = ad;
+        screen.clearBanner = () => {
+          presented = undefined;
+          deps.presentAd?.(undefined, ctx);
+        };
+        deps.presentAd(ad, ctx);
+        return;
+      }
       if (!ad) {
         screen.banner = undefined;
         screen.bannerAdId = undefined;

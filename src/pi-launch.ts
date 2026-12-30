@@ -47,7 +47,7 @@ import { AGENT_DRIVE_TOOL_NAMES, createAgentDriveToolExtension } from "./agent-d
 import { createDocsSectionExtension, createDocsToolExtension, DOCS_TOOL_NAME } from "./docs-tool";
 import { createTodoToolExtension, TODO_TOOL_NAME } from "./todo-tool";
 import { BG_TOOL_NAMES } from "./bg-shell";
-import { createToolAliasesExtension } from "./tool-aliases";
+import { createToolAliasesExtension, userShellPath } from "./tool-aliases";
 import { createActiveLimitTracker, createErrorNoticeExtension, createNoRetryLimitExtension, NO_SERVING_RECOVERY } from "./error-notice";
 import { seedModelHealthCache } from "./model-health-cache";
 import { createLoopGuardExtension } from "./loop-guard";
@@ -116,7 +116,10 @@ import { installRetryErrorCollapse, installRetryFailedLine } from "./retry-faile
 import { installTuiPerfGuards } from "./tui-perf";
 import { chatCacheKey, sameKey } from "./chat-cache";
 import { brandMcpSignIn } from "./mcp-command";
-import { decideProjectTrustInteractive, projectTrustForCwd } from "./project-trust";
+import { isSessionPath } from "./cli-args";
+import { type HeadlessLaunch, runHeadless } from "./headless";
+import { createT3AdLine, t3Database } from "./t3-ad-line";
+import { decideProjectTrust, decideProjectTrustInteractive, projectTrustForCwd } from "./project-trust";
 import { formatLowAllowanceCard, suppressCardOnAllowanceMismatch, reportRefillCardShown, type RefillCardSession } from "./refill-card";
 import { getAllowanceCache, onAllowanceChange, updateAllowanceCache } from "./allowance-counter";
 import { createSecretShieldExtension } from "./secret-shield-ext";
@@ -252,6 +255,8 @@ export interface LaunchOptions {
   clearSessionAndSelectModel?: (targetModel: unknown, clearedNotice?: string) => Promise<boolean>;
   /** Refuses model requests that would carry private history elsewhere (launchPi sets it). */
   privateGate?: PrivateGate;
+  /** `--mode`: run with pi's print or RPC runner instead of the TUI. */
+  headless?: HeadlessLaunch;
 }
 
 /** The models to register + scope the picker to: the server catalog when it
@@ -592,7 +597,9 @@ export function buildSettingsManager(
   }
   // compact100 applies to our models only (per-model overrides); a model on the user's own key keeps pi's defaults.
   const compaction = compactionSettingsFor(opts.costArm, [...known.entries()].flatMap(([provider, ids]) => [...ids].map((id) => `${provider}/${id}`)));
+  const shellPath = userShellPath(opts.agentDir);
   const settings = {
+      ...(shellPath ? { shellPath } : {}),
       defaultProvider: start?.provider ?? PROVIDER_NAME,
       // The picker starts on the saved default, else the first available catalog model (the server lists the
       // default first); the user switches with /model.
@@ -726,6 +733,9 @@ export function buildRuntimeOptions(
     };
   };
 
+  // A T3 Code thread has a line to show ads in; other --mode runs have no place for one.
+  const t3 = opts.headless && t3Database(opts.headless);
+  const t3AdLine = t3 ? createT3AdLine() : undefined;
   // U7: banner/inline ads + usage meter, registered as UI-only hooks.
   const adsExtension = createAdsExtension({
     initialMe: startupMeOnce(),
@@ -739,11 +749,17 @@ export function buildRuntimeOptions(
     sessionId,
     clientVersion: CLI_VERSION,
     getGravityContext: opts.getGravityContext,
-    adContext: opts.adContext,
+    // In T3 Code no conversation text is sent to choose an ad.
+    adContext: t3 ? undefined : opts.adContext,
     // From the session itself: the launch ad is asked for before the privacy guard has seen a reopened chat.
     isPrivateChat: (ctx) => hasUnreleasedPrivateHistory(allEntries(ctx.sessionManager)),
     // A turn on the user's own key shows no ads, unless it also uses something free-pi serves (subagents, server tools).
     freePiTools: FREE_PI_SERVER_TOOLS,
+    // Nowhere to show an ad, so none is requested or counted.
+    showAds: !opts.headless || t3 !== undefined,
+    // T3 Code draws the ad in its UI over a pipe, not in a terminal; its present callback reports the ad as shown.
+    ...(t3 ? { isTTY: () => true } : {}),
+    app: t3AdLine,
     onByoTurn: (provider) => void postByoTurn({ baseUrl: opts.baseUrl, getToken: () => auth.getJwt(), provider }),
     onMe: (me) => {
       updateAllowanceCache(me);
@@ -1017,7 +1033,7 @@ export function buildRuntimeOptions(
   // One sandbox object for both sides of the hive bash flow: hive.ts asks the host and
   // marks the choice, tool-aliases.ts (which owns the bash tool) consumes it.
   const shellSandbox = opts.shellSandbox ?? createShellSandbox();
-  const activeShell = opts.activeShell ?? (opts.shell ? undefined : detectActiveShell());
+  const activeShell = opts.activeShell ?? (opts.shell ? undefined : detectActiveShell({ shellPath: userShellPath(opts.agentDir) }));
   const shell = opts.shell ?? activeShell?.kind ?? detectShell();
   const shellLine = activeShell ? activeShellPromptLine(activeShell) : shellPromptLine(shell);
   const toolAliasesExtension: InlineExtension = createToolAliasesExtension({ sandbox: shellSandbox, shell, background: true });
@@ -1338,7 +1354,8 @@ process.env.PI_TELEMETRY = "0";
 // Same brand-leak problem at the other end of the session: pi's exit path
 // prints "To resume this session: pi --session <id>" straight to stdout and
 // then exits the process. See resume-line.ts.
-patchResumeLine(process.stdout);
+/** Undoes the stdout rewrite. `--mode` needs the caller's bytes untouched. */
+export const restoreStdoutWrite = patchResumeLine(process.stdout);
 patchResumeLine(process.stderr);
 reportHerdrDisplayName();
 
@@ -1348,6 +1365,14 @@ reportHerdrDisplayName();
  * unscoped "all" list), so order here is the displayed order.
  */
 /** The catalog rows as the picker shows them, each with the provider name pi lists it under. */
+/** `--no-session` and `--session <file>`, which only --mode runs accept; anything else is the normal lookup. */
+async function headlessSessionManager(cwd: string, sessionDir: string, session: string | undefined, headless: HeadlessLaunch): Promise<SessionManager> {
+  if (headless.flags.noSession) return SessionManager.inMemory(cwd);
+  // Like pi, a file that does not exist yet starts a new session there. The run stays in the caller's folder.
+  if (session && isSessionPath(session)) return SessionManager.open(session, undefined, cwd);
+  return createSessionManager(cwd, sessionDir, session);
+}
+
 export function pickerRows(opts: LaunchOptions) {
   const combined = [...(opts.models ?? [])];
   for (const pm of privateModelsFor(opts)) {
@@ -1662,7 +1687,7 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
   // Hidden unless FREEPI_BYO=1: no /connect, no key storage (see byoSetup).
   const { enabled: byoOn, keyBackend, controller: byo } = byoSetup(opts.agentDir);
   const [sm, byoConnected] = await Promise.all([
-    createSessionManager(cwd, sessionDir, opts.session),
+    opts.headless ? headlessSessionManager(cwd, sessionDir, opts.session, opts.headless) : createSessionManager(cwd, sessionDir, opts.session),
     byoOn
       ? Promise.all(BYO_PROVIDER_IDS.map(async (id) => ((await keyBackend.has(id).catch(() => false)) ? id : undefined))).then((ids) =>
           ids.filter((id): id is (typeof BYO_PROVIDER_IDS)[number] => id !== undefined),
@@ -1684,7 +1709,18 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
     readMode: () => (readSpendBonusCredits(configPath) ? "auto" : "ask"),
     setAuto: (auto) => writeSpendBonusCredits(configPath, auto),
   });
-  const launchOpts: LaunchOptions = { ...opts, sessionAuth: auth, byo, byoCommands: byoOn, keyBackend, byoConnected, bigTurn, savedCredits };
+  const launchOpts: LaunchOptions = {
+    ...opts,
+    sessionAuth: auth,
+    byo,
+    byoCommands: byoOn,
+    keyBackend,
+    byoConnected,
+    bigTurn,
+    savedCredits,
+    // stdin/stdout may still be a terminal (--mode json typed in a shell), but nothing may draw on it or read keys.
+    ...(opts.headless ? { tty: { stdin: false, stdout: false } } : {}),
+  };
   let credentialIssuer = opts.credentialIssuer;
   const onLogin = (token: string) => {
     credentialIssuer = normalizeOrigin(opts.baseUrl);
@@ -1711,7 +1747,10 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
   const directTimpBridge =
     directTimpModelsFor().length > 0 ? await startDirectTimpBridge({ sessionId }) : undefined;
   launchOpts.directTimpBridge = directTimpBridge;
-  const projectTrusted = await decideProjectTrustInteractive(cwd, opts.agentDir);
+  const headlessFlags = opts.headless?.flags;
+  const projectTrusted = opts.headless
+    ? headlessFlags?.approve ?? await decideProjectTrust(cwd, opts.agentDir, { stdinIsTTY: false, log: (message) => console.error(message), askLine: async () => "" })
+    : await decideProjectTrustInteractive(cwd, opts.agentDir);
   let runtimeRef:
     | {
         newSession: (options?: {
@@ -1760,7 +1799,15 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
       modelRuntime,
       // Trust is per folder: /resume may switch to a session from another one.
       settingsManager: settingsForRuntime(launchOpts, rtCwd, launchTrust),
-      resourceLoaderOptions,
+      resourceLoaderOptions: !headlessFlags
+        ? resourceLoaderOptions
+        : {
+            ...resourceLoaderOptions,
+            additionalExtensionPaths: (headlessFlags.extensions ?? []).map((path) => resolve(cwd, path)),
+            noExtensions: headlessFlags.noExtensions === true,
+            // pi's --no-extensions turns off its built-in MCP extension too; Freepi's own extensions are the product and stay.
+            extensionFactories: resourceLoaderOptions.extensionFactories.filter((e) => !(headlessFlags.noExtensions && e.name === "pi-mcp")),
+          },
     });
     // Lock the model picker to just the free-pi catalog models — pi's own
     // model-scope, no env vars touched. See provider-lock.ts.
@@ -1774,7 +1821,7 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
         services,
         sessionManager,
         sessionStartEvent,
-        tools: [...tools],
+        tools: headlessFlags?.noTools ? [] : [...tools],
         scopedModels,
       })),
       services,
@@ -1788,6 +1835,19 @@ export async function launchPi(opts: LaunchOptions): Promise<string> {
     sessionManager: sm,
   });
   runtimeRef = runtime as unknown as typeof runtimeRef;
+
+  if (opts.headless) {
+    installSessionResilience({ onNotice: (message) => console.error(message) });
+    // The TUI shows these under its header (credit code results, an unknown --model, a removed saved model).
+    for (const text of opts.startupNotes ?? []) console.error(text.trim());
+    try {
+      opts.headless.onExit(await runHeadless(runtime, opts.headless));
+    } finally {
+      await timpProxy?.close();
+      await directTimpBridge?.close();
+    }
+    return sm.getSessionId();
+  }
 
   const mode = new InteractiveMode(runtime, interactiveModeOptions(opts));
   // Start from a clean screen (after the first-run terms and the folder-trust prompt), like Claude Code.

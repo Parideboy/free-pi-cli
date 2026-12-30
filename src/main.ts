@@ -13,12 +13,13 @@ import { HELP_TEXT, parseCliArgs, versionLine } from "./cli-args";
 import { readAutoUpdate } from "./cli-config";
 import { clearJwt, loadCredentials } from "./credentials";
 import { resolveBaseUrl } from "./env";
+import { collectPrompts, type HeadlessLaunch, headlessRunDeps, NO_PROMPT_LINE, reserveStdout } from "./headless";
 import { runLogout } from "./logout";
 import { runFreePiMcp } from "./mcp-command";
 import { runTimpCli } from "./timp-command";
 import { getConfigPath, getCredentialsPath, getFreePiAgentDir } from "./paths";
 import { startGravityPixel } from "./gravity-pixel";
-import { getSessionDir, launchPi } from "./pi-launch";
+import { getSessionDir, launchPi, restoreStdoutWrite } from "./pi-launch";
 import { countUnreviewedSessions } from "./dream-extract";
 import { getRepoDreamState, markDreamNudged, shouldNudgeDream } from "./dream-state";
 import { fetchVideoCatalog } from "./video-tool";
@@ -71,6 +72,23 @@ async function main(): Promise<void> {
   if (command.kind === "unknown") {
     console.error(`free-pi-cli: unknown argument "${command.arg}"\n\n${HELP_TEXT}`);
     process.exit(2);
+  }
+  if (command.kind === "invalid") {
+    console.error(`free-pi-cli: ${command.message}`);
+    process.exit(2);
+  }
+  let headless: HeadlessLaunch | undefined;
+  let headlessExit = 0;
+  if (command.kind === "headless") {
+    restoreStdoutWrite(); // the resume-line rewrite could change bytes inside a JSON line
+    await reserveStdout();
+    const messages = command.mode === "rpc" ? [] : await collectPrompts(command.messages);
+    if (command.mode !== "rpc" && messages.length === 0) {
+      console.error(NO_PROMPT_LINE);
+      process.exit(2);
+    }
+    if (command.flags.offline) process.env.PI_OFFLINE = "1";
+    headless = { mode: command.mode, messages, flags: command.flags, onExit: (exitCode) => void (headlessExit = exitCode) };
   }
   const agentDir = getFreePiAgentDir();
   if (command.kind === "logout") {
@@ -197,8 +215,9 @@ async function main(): Promise<void> {
         stateDir: agentDir,
       }),
     installMethod: () => detectInstallMethod(process.env, resolveCliRealpath()),
+    ...(headless ? { ...headlessRunDeps((message) => console.error(message)), launchPi: (opts) => launchPi({ ...opts, headless }) } : {}),
   });
-  process.exit(code);
+  process.exit(code || headlessExit);
 }
 
 main().catch((err) => {

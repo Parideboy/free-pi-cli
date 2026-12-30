@@ -21,6 +21,7 @@ import {
   type InlineExtension,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { userShellPath } from "./tool-aliases";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -542,8 +543,10 @@ export function createSubagentsExtension(opts: SubagentsOptions): InlineExtensio
         const freeUnlimitedParent = !opts.hasCredit() && (opts.isFreeUnlimited?.(env.model.id) ?? false);
         const modelId = freeUnlimitedParent ? env.model.id : subagentModelId(agent, env.model.id, opts.fusionIds, env.model.provider);
         const provider = modelId === env.model.id ? env.model.provider : PROVIDER_NAME;
+        const shellPath = userShellPath(opts.agentDir);
         const settingsManager = SettingsManager.inMemory(
           {
+            ...(shellPath ? { shellPath } : {}),
             defaultProvider: provider,
             defaultModel: modelId,
             defaultTools: [...def.tools],

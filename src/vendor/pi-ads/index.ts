@@ -58,6 +58,12 @@ export interface CreateAdsExtensionOptions {
   freePiTools?: readonly string[];
   /** Called once per run (a user message, its queued follow-ups and retries) that ran only on the user's own key. Provider id only. */
   onByoTurn?: (provider: string) => void;
+  /** False when there is nowhere to show an ad (most `--mode` runs): no /ads/next request and no impression. Default true. */
+  showAds?: boolean;
+  /** Overrides the stdout-is-TTY check for Gravity's impression pixel (a host UI may show ads over an RPC pipe). */
+  isTTY?: () => boolean;
+  /** The caller draws ads itself: `present` gets each ad and calls `onConfirm`'s function once it is on screen. */
+  app?: { present: NonNullable<AdsDeps["presentAd"]>; onConfirm: (confirm: (clickToken: string) => void) => void };
 }
 
 /** Init function the cli calls with baseUrl + a token getter, decoupled from any credential-store detail. */
@@ -85,6 +91,8 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
     adContext: opts.adContext,
     isPrivateChat: opts.isPrivateChat,
     onMe: opts.onMe,
+    isTTY: opts.isTTY,
+    presentAd: opts.app?.present,
   };
   const config = loadConfig();
   const branchOf = (ctx: ExtensionContext | undefined) => {
@@ -115,6 +123,9 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
       let stopped = false;
       const screen: AdScreen = {};
       const banner = createBannerRenderer({ onBannerAd: opts.onBannerAd, isActive: () => !stopped, screen });
+      opts.app?.onConfirm((token) => {
+        if (banner.confirmAdViewed(token)) void banner.reportAdImpression(deps, token);
+      });
       const inline = createInlineRenderer(screen);
       // Cadence: one /ads/next request per new user message (Gravity: "call this for each user query"), never awaited by the model
       // call. No idle timer, no inline-card request, and (REFRESH_ON_TURN_END off) no refresh during a run. With the flag on, turn_end
@@ -128,7 +139,7 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
       // `escalated`: it has since used something free-pi serves, so it shows an ad. Counted once, when the run settles.
       let byoRun: { provider: string; escalated: boolean } | undefined;
       const renderBanner = async (ctx: ExtensionContext, trigger: AdTrigger, force = false, prompt?: string, noContext = false) => {
-        if (stopped) return;
+        if (stopped || opts.showAds === false) return;
         if (!force && (bannerInFlight || Date.now() - lastBannerAt < BANNER_MIN_REFRESH_MS)) return;
         bannerInFlight = true;
         // The response paints only while it still belongs to the turn that asked for it and that turn still shows ads.
@@ -170,7 +181,7 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
         byoRun.escalated = true;
         startTurn();
         void renderBanner(ctx, "user_message", true, undefined, true);
-        if (explained) return;
+        if (explained || opts.showAds === false) return;
         explained = true;
         try {
           ctx.ui.notify(`Ads are on for this turn: it used ${what}.`, "info");

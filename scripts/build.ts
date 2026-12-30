@@ -7,7 +7,7 @@ import { SKILL_HELPERS } from "../src/skill-helper-files";
 rmSync("dist", { recursive: true, force: true });
 
 const result = await Bun.build({
-  entrypoints: ["src/index.ts"],
+  entrypoints: ["src/index.ts", "src/pi.ts"],
   outdir: "dist",
   target: "node",
   splitting: true,

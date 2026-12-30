@@ -8,6 +8,7 @@ import type { AdsDeps } from "./api";
 import { createBannerRenderer } from "./banner";
 import { createInlineRenderer } from "./inline";
 import type { AdScreen } from "./screen";
+import { takeRenderedAdToken } from "./turn";
 
 const config = loadConfig({});
 const IMP = "https://api.trygravity.ai/imp?x=1";
@@ -103,6 +104,37 @@ describe("client-fired Gravity impression", () => {
     await createBannerRenderer().render(t.deps({ isTTY: () => false }), ctx().c, config);
     expect(t.impFetches().length).toBe(0);
     expect(t.impressionBodies()[0].imp_fired).toBeUndefined();
+  });
+
+  test("external UI: view token and impression are separate, and isTTY override fires the pixel once", async () => {
+    const t = net({ banner: ad({ source: "gravity", imp_url: IMP }) });
+    const tokens: Array<string | undefined> = [];
+    const banner = createBannerRenderer();
+    const deps = t.deps({ isTTY: () => true, presentAd: (a) => tokens.push(a?.click_token) });
+    await banner.render(deps, ctx().c, config);
+
+    const confirm = (token: string) => (banner.confirmAdViewed(token) ? banner.reportAdImpression(deps, token) : Promise.resolve(false));
+    const token = tokens[0]!;
+    expect(await confirm(token)).toBe(true);
+    expect(await confirm(token)).toBe(false); // dedup: repaint or repeated confirm
+    expect(takeRenderedAdToken()).toBe(token);
+    expect(t.impFetches().map((c) => c.url)).toEqual([IMP]);
+    expect(t.impressionBodies()).toEqual([{ ad_id: "ad-1", click_token: token, imp_fired: true }]);
+  });
+
+  test("external UI without a TTY override: view token is earned, no pixel or imp_fired", async () => {
+    const t = net({ banner: ad({ source: "gravity", imp_url: IMP }) });
+    const tokens: Array<string | undefined> = [];
+    const banner = createBannerRenderer();
+    const deps = t.deps({ isTTY: () => false, presentAd: (a) => tokens.push(a?.click_token) });
+    await banner.render(deps, ctx().c, config);
+
+    const token = tokens[0]!;
+    expect(banner.confirmAdViewed(token)).toBe(true);
+    expect(await banner.reportAdImpression(deps, token)).toBe(true);
+    expect(takeRenderedAdToken()).toBe(token);
+    expect(t.impFetches()).toEqual([]);
+    expect(t.impressionBodies()).toEqual([{ ad_id: "ad-1", click_token: token }]);
   });
 
   test("gravity inline ad fires too", async () => {

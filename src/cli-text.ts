@@ -1,6 +1,6 @@
 // Help and version text, kept free of heavy imports so the bin shim (index.ts) can print them
 // without loading the main chunk.
-import { CLI_VERSION } from "./version";
+import { CLI_VERSION, PI_VERSION } from "./version";
 
 export const HELP_TEXT = `
 Freepi — free AI coding in your terminal; ads pay for the inference.
@@ -17,6 +17,13 @@ Usage:
   free-pi-cli --timp          start on the direct trustless TIMP private TEE model (Base USDC wallet)
   free-pi-cli timp <command>  set up and manage your local TIMP wallet, verifier, proof, and USDC withdrawals
                               (free-pi-cli timp --help for details)
+  free-pi-cli --mode <text|json|rpc> [prompt]
+                              run without the terminal UI: print the answer (text), print every event as
+                              JSON lines (json), or be driven over stdin/stdout (rpc). Sign in once in a
+                              terminal first. The prompt can also be piped on stdin (text and json)
+                              With --mode, --session also takes a session file, and these pi flags work:
+                              --no-session, --extension <path>, --no-extensions, --no-tools, --offline,
+                              --approve, --no-approve
   free-pi-cli --device-login  sign in with a GitHub device code instead of the browser page
   free-pi-cli --redeem <code> redeem a credit code from an email, then start
                               (inside Freepi, /redeem does the same)
@@ -40,5 +47,7 @@ Environment:
 `.trim();
 
 export function versionLine(): string {
+  // Started as `pi` (pi.ts): callers read the first x.y.z as pi's version.
+  if (process.env.FREEPI_AS_PI === "1") return `${PI_VERSION} (free-pi-cli ${CLI_VERSION})`;
   return `free-pi-cli ${CLI_VERSION}`;
 }
