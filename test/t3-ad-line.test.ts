@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { createT3AdLine, T3_AD_STATUS_KEY, t3AdText, t3Database } from "../src/t3-ad-line";
+import { startTurn } from "../src/vendor/pi-ads/turn";
 
 const EXT = "/home/u/.t3/caches/pi-t3-mcp-extension.ts";
 
@@ -95,5 +96,45 @@ describe("counting a view", () => {
     const noAd = t3.waitForView(500);
     t3.present(undefined, ctx);
     expect(await noAd).toBe(true);
+  });
+
+  // T3 Code records a visit with the thread's own updatedAt, never the clock, and drops a status text that did not change. A waiting
+  // completion updates nothing else, so the line itself has to.
+  function t3Thread(open: boolean) {
+    let visited = Date.now() - 60_000;
+    let shown: string | undefined;
+    const ctx = {
+      ui: {
+        setStatus: (_key: string, text: string | undefined) => {
+          if (text === shown) return;
+          shown = text;
+          if (open) visited = Date.now();
+        },
+      },
+      sessionManager: { getSessionFile: () => "/s/b.jsonl" },
+    } as never;
+    const t3 = createT3AdLine({ lastViewedAt: async () => visited, pollMs: 5 });
+    cleanup = () => t3.present(undefined, ctx);
+    t3.present({ ad_id: "a", click_token: "t", click_url: "https://example.com", creative: { headline: "one", body: "", cta: "" } } as never, ctx);
+    return { t3, shown: () => shown };
+  }
+
+  test("an open thread passes while nothing but the ad line updates it", async () => {
+    const { t3, shown } = t3Thread(true);
+    expect(await t3.waitForView(2_500)).toBe(true);
+    expect(shown()!.replace(/\s+/g, " ")).toBe("Sponsored: one");
+  });
+
+  test("a thread nobody has open still does not pass", async () => {
+    expect(await t3Thread(false).t3.waitForView(1_800)).toBe(false);
+  });
+
+  test("no ad for this turn passes at once, also when that was known before the wait; the next turn waits again", async () => {
+    startTurn();
+    const { t3, ctx } = line(() => Date.now() - 60_000);
+    t3.present(undefined, ctx);
+    expect(await t3.waitForView(50)).toBe(true);
+    startTurn();
+    expect(await t3.waitForView(50)).toBe(false);
   });
 });

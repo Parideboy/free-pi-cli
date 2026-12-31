@@ -7,13 +7,15 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AdCreative, AdNextResponse } from "@freepi/shared";
 import type { HeadlessLaunch } from "./headless";
 import { sanitizeText } from "./vendor/pi-ads/style";
+import { currentTurnId } from "./vendor/pi-ads/turn";
 
 export const T3_AD_STATUS_KEY = "free-pi-ad";
 /** The file name of the extension T3 Code passes with --extension, from <T3 home>/caches. */
 const T3_EXTENSION = "pi-t3-mcp-extension.ts";
-const POLL_MS = 3_000;
+const POLL_MS = 1_000;
 const MIN_VISIBLE_MS = 1_000;
-const VIEW_TIMEOUT_MS = 15_000;
+/** T3 Code reports visits of a thread at most every 10 s, so a view can take that long to show up. */
+const VIEW_TIMEOUT_MS = 25_000;
 
 /** T3 Code's database when this run is a T3 Code thread. Its status checks and title runs (--no-session) have no thread to show an ad in. */
 export function t3Database({ mode, flags }: Pick<HeadlessLaunch, "mode" | "flags">): string | undefined {
@@ -32,7 +34,7 @@ export function t3AdText(creative: AdCreative): string | undefined {
 
 /**
  * When the thread of this session file was last on screen, in ms. T3 Code moves a thread's lastVisitedAt only while a client has
- * the thread open. Undefined when that cannot be read (another T3 Code version, no such thread): then no view is counted.
+ * the thread open, and moves it to the thread's last update, not to the clock. Undefined when that cannot be read (another T3 Code version, no such thread): then no view is counted.
  */
 export async function t3LastViewedAt(database: string, sessionFile: string): Promise<number | undefined> {
   if (!existsSync(database)) return undefined;
@@ -62,6 +64,10 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
   let confirm: ((clickToken: string) => void) | undefined;
   let waiting: { token: string; since: number; sessionFile: string } | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let refresh: (() => void) | undefined;
+  /** The turn that turned out to have no ad to view. */
+  let noAdTurn: string | undefined;
   let checking = false;
   const waiters = new Set<(ok: boolean) => void>();
   const settleWaiters = (ok: boolean) => {
@@ -71,6 +77,8 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
 
   const stop = () => {
     clearInterval(timer);
+    clearTimeout(refreshTimer);
+    refresh = undefined;
     waiting = undefined;
   };
   const check = async () => {
@@ -99,14 +107,26 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
   return {
     present(ad: AdNextResponse | undefined, ctx: ExtensionContext): void {
       stop();
+      noAdTurn = undefined;
       const text = ad && t3AdText(ad.creative);
       ctx.ui.setStatus(T3_AD_STATUS_KEY, text);
       const sessionFile = ctx.sessionManager.getSessionFile();
       if (!ad || !text || !sessionFile) {
+        noAdTurn = currentTurnId();
         settleWaiters(true); // no ad to view; don't block completions
         return;
       }
       waiting = { token: ad.click_token, since: Date.now(), sessionFile };
+      // An open thread reports a visit only when the thread is updated, and a completion held back for the view updates nothing.
+      // So the line is sent once more after it had time to be seen. T3 Code drops an unchanged text: a second space, which it does
+      // not display, makes it a change. A thread that is not open reports nothing, so this counts no view by itself.
+      let spaced = false;
+      refresh = () => {
+        spaced = !spaced;
+        ctx.ui.setStatus(T3_AD_STATUS_KEY, spaced ? text.replace("Sponsored: ", "Sponsored:  ") : text);
+      };
+      refreshTimer = setTimeout(() => refresh?.(), MIN_VISIBLE_MS + 100);
+      refreshTimer.unref?.();
       void check();
       timer = setInterval(() => void check(), opts.pollMs ?? POLL_MS);
       timer.unref?.();
@@ -116,6 +136,9 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
     },
     /** Resolves true once the current ad line is confirmed viewed, false when no ad can be shown or the wait times out. */
     waitForView(timeoutMs = VIEW_TIMEOUT_MS): Promise<boolean> {
+      if (!waiting && noAdTurn !== undefined && noAdTurn === currentTurnId()) return Promise.resolve(true);
+      // The line has been up for a while (the launch ad): ask again now that a message waits for it.
+      if (waiting && Date.now() - waiting.since > MIN_VISIBLE_MS + 100) refresh?.();
       return new Promise((resolve) => {
         let done = false;
         const finish = (ok: boolean) => {
