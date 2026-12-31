@@ -842,7 +842,7 @@ test("a private message on a branch last recorded with a normal model is not an 
 });
 
 describe("external UI (T3 Code) ad line", () => {
-  test("present confirms the view, fires Gravity's pixel with the isTTY override, and posts imp_fired once", async () => {
+  test("present confirms the ad is on screen for the gate, but does not post an impression or send an ad token", async () => {
     const handlers = new Map<string, Handler>();
     const pi = { on: (e: string, h: Handler) => handlers.set(e, h), appendEntry: () => {} } as unknown as ExtensionAPI;
     const ctx = {
@@ -880,10 +880,8 @@ describe("external UI (T3 Code) ad line", () => {
 
     const headers: Record<string, string> = {};
     freePiRequestScope.run(true, () => handlers.get("before_provider_headers")!({ headers }, ctx));
-    expect(headers["x-freepi-ad-token"]).toBe("tok-ext");
-    expect(calls.filter((c) => c.url === IMP)).toHaveLength(1);
-    expect(calls.filter((c) => c.url.endsWith("/ads/impression")).map((c) => JSON.parse(c.body!))).toEqual([
-      { ad_id: "ad-1", click_token: "tok-ext", imp_fired: true },
-    ]);
+    expect(headers["x-freepi-ad-token"]).toBeUndefined();
+    expect(calls.filter((c) => c.url === IMP)).toHaveLength(0);
+    expect(calls.filter((c) => c.url.endsWith("/ads/impression"))).toHaveLength(0);
   });
 });

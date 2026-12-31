@@ -23,6 +23,10 @@ export const noteRenderedAd = (clickToken: string): void => {
   renderedAdToken = clickToken;
   adViewConfirmedThisTurn = true;
 };
+/** Marks the current ad as on screen for the completion gate without earning an impression token. */
+export const noteAdOnScreen = (): void => {
+  adViewConfirmedThisTurn = true;
+};
 
 /**
  * Before the first completion of a turn, wait for the host UI to confirm the ad was actually viewed (like Freepi's

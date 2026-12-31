@@ -1,5 +1,3 @@
-<p align="center"><img src="https://freepi.ai/brand/free-pi-cli-lockup.png" alt="Freepi CLI" width="360"></p>
-
 # free-pi-cli
 
 **A free AI coding agent for your terminal — zero setup, no API key, no credit card.**
@@ -47,7 +45,7 @@ npx.cmd -y free-pi-cli@latest
 
 ## Quickstart workflows
 
-On first run, accept the terms and sign in on [freepi.ai](https://freepi.ai) (GitHub recommended; Google or email work too). Then describe what you want in plain English — Freepi reads, edits, and runs commands in the current folder.
+On first run, accept the terms and sign in (GitHub recommended; Google or email work too). Then describe what you want in plain English - Freepi reads, edits, and runs commands in the current folder.
 
 ### 1. Fix a bug (with a regression test)
 
@@ -122,7 +120,7 @@ Run `npx -y free-pi-cli@latest` again anytime and you stay signed in. Settings a
 
 ### How is it free?
 
-Ads shown in the terminal and free-tier session data cover the cost of hosted models. Signed-in CLI users get unlimited free Particle-1 (limited time). Other free models, including DeepSeek V4.1 Flash and GLM 5.3 Flash, use a daily allowance that refills each day. You can also buy optional credits or plans at [freepi.ai/pricing](https://freepi.ai/pricing).
+Ads shown in the terminal and free-tier session data cover the cost of hosted models. Signed-in CLI users get unlimited free Particle-1 (limited time). Other free models, including DeepSeek V4.1 Flash and GLM 5.3 Flash, use a daily allowance that refills each day. You can also buy optional credits or plans.
 
 ### What models are available?
 
@@ -134,7 +132,7 @@ Most countries. Freepi is not available in Iran, Cuba, North Korea, or Syria bec
 
 ### Is my data used to train AI?
 
-Free-tier sessions may be anonymized (best-effort) and used to improve and train models, and may be licensed or sold. Purchased credits are excluded from training and resale. See the Privacy Policy at https://freepi.ai/privacy for details, and do not use the free tier for secrets or code you are not allowed to share.
+Free-tier sessions may be anonymized (best-effort) and used to improve and train models, and may be licensed or sold. Purchased credits are excluded from training and resale. Do not use the free tier for secrets or code you are not allowed to share.
 
 ### Does it read files outside my project?
 
@@ -149,7 +147,7 @@ bun run typecheck
 bun run build
 ```
 
-Environment variables & config: `FREEPI_BASE_URL` overrides the backend base URL (default `https://api.freepi.ai`); `FREEPI_DEVICE_LOGIN=1` forces device-code login; `FREEPI_NO_AUTO_UPDATE=1` (or `{"autoUpdate": false}` in `~/.free-pi/config.json`) disables self-updates; `FREEPI_NO_GRAVITY_PIXEL=1` disables Gravity's ad-measurement pixel; `FREEPI_HERDR=0` turns off Herdr pane status reports; `FREEPI_REF` / `FREEPI_SRC` set referral/campaign attribution.
+Environment variables & config: `FREEPI_BASE_URL` overrides the backend base URL; `FREEPI_DEVICE_LOGIN=1` forces device-code login; `FREEPI_NO_AUTO_UPDATE=1` (or `{"autoUpdate": false}` in `~/.free-pi/config.json`) disables self-updates; `FREEPI_NO_GRAVITY_PIXEL=1` disables Gravity's ad-measurement pixel; `FREEPI_HERDR=0` turns off Herdr pane status reports; `FREEPI_REF` / `FREEPI_SRC` set referral/campaign attribution.
 
 ## Repo map
 
@@ -166,12 +164,5 @@ Environment variables & config: `FREEPI_BASE_URL` overrides the backend base URL
 
 ## Links
 
-- Website: https://freepi.ai
-- Free AI CLI overview: https://freepi.ai/free-ai-cli
-- Alternatives & comparisons: https://freepi.ai/alternatives
-- Docs: https://freepi.ai/docs
-- Pricing: https://freepi.ai/pricing
-- Terms: https://freepi.ai/terms
-- Privacy: https://freepi.ai/privacy
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). This repo is a one-way mirror of a private monorepo, and the file explains how pull requests flow back.

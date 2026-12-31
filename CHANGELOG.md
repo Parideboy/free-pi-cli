@@ -71,7 +71,7 @@ build); this file is the fuller human record.
 ## [0.6.45] - 2026-12-22
 
 ### Added
-- `/status` shows whether Freepi's services are up, their recent uptime and the last outage. It reads the same record as [freepi.ai/status](https://freepi.ai/status).
+- `/status` shows whether Freepi's services are up, their recent uptime and the last outage. It reads the same record as the status page.
 
 ### Changed
 - The ad card above the input is labeled `Sponsored`.
@@ -230,7 +230,7 @@ build); this file is the fuller human record.
 - Savant 1.4 (`savant-1.4`) reports a 3,400,000-token context window, so a session compacts at about 3.4M tokens instead of 262k. The server accepts Savant prompts up to 4,000,000 estimated tokens.
 - The HTTP idle timeout is 15 minutes (pi's default is 5). Savant 1.4 sends nothing until its first token, and on a prompt of several million tokens that can take many minutes.
 - The `compact100` cost arm no longer applies to Savant 1.4, so it keeps its whole window.
-- `/drive delete` explains how to delete your Agent Drive: on the Agent Drive website, reached from freepi.ai/dashboard. Neither the CLI nor the model can delete it.
+- `/drive delete` explains how to delete your Agent Drive: on the Agent Drive website, reached from the dashboard. Neither the CLI nor the model can delete it.
 - If you delete your Agent Drive (or your whole Agent Drive account) on the website, Freepi says so once and turns Agent Drive off on that computer. It no longer uses the old key, never sets up a new drive on its own, and stops asking. The old key file is renamed to `agent-drive.json.deleted-<date>`, not deleted. While a deletion is still in progress, Agent Drive says so. Run `/drive setup` to start a new drive.
 
 ## [0.6.32] - 2026-12-07
@@ -286,7 +286,7 @@ build); this file is the fuller human record.
 - After sign-in: "Signed in as @handle. Type /usage to see your allowance and credits."
 - With no browser (SSH, no display), sign-in prints a connect link and code to open on any device; `--device-login` is still available for GitHub only.
 - The connect link says it works for 30 minutes; the timeout and cancel lines tell you to run `npx free-pi-cli` again.
-- Failed remote sign-out now points to "Sign out of all terminals" on freepi.ai/dashboard.
+- Failed remote sign-out now points to "Sign out of all terminals" on the dashboard.
 
 ## [0.6.27] - 2026-11-23
 
@@ -348,7 +348,7 @@ build); this file is the fuller human record.
 ### Fixed
 - Searches from your home folder (or any folder above Freepi's settings) work again; Freepi's own credentials are left out of the results.
 - Commands with a `file://` URL or a regular expression in them no longer fail with a guard error.
-- Tool output no longer hides ordinary text: only stored secrets are replaced with `[redacted]`, so URLs such as https://api.freepi.ai show normally.
+- Tool output no longer hides ordinary text: only stored secrets are replaced with `[redacted]`, so URLs such as the API base URL show normally.
 
 ## [0.6.23] - 2026-11-17
 
@@ -488,7 +488,7 @@ build); this file is the fuller human record.
 
 ### Changed
 - `/logout` inside Freepi now signs you out of Freepi. It removes the saved sign-in and exits with "Signed out of Freepi. Restart Freepi to sign in again." Guests are told they are not signed in.
-- The confirmation code shown during browser sign-in is now bold bright text, so it is easier to compare with the code on freepi.ai.
+- The confirmation code shown during browser sign-in is now bold bright text, so it is easier to compare with the code in the browser.
 
 ### Fixed
 - A wrong "Payment received" line could appear right after signing in. The balance comparison now resets silently whenever the signed-in account changes.
@@ -496,7 +496,7 @@ build); this file is the fuller human record.
 ## [0.6.6] - 2026-10-26
 
 ### Changed
-- Sign-in is now one click in your browser. The CLI opens freepi.ai, you press "Connect this terminal" after checking that the confirmation code matches the one in your terminal, and the CLI signs in. The GitHub device code is still available with `--device-login`, and is used automatically over SSH or when no browser can be opened.
+- Sign-in is now one click in your browser. The CLI opens the sign-in page, you press "Connect this terminal" after checking that the confirmation code matches the one in your terminal, and the CLI signs in. The GitHub device code is still available with `--device-login`, and is used automatically over SSH or when no browser can be opened.
 - The consent screen is shorter and the intro is one line. The version check now runs before the consent screen.
 - The credits shown in the footer refresh right after you sign in with `/login`.
 
@@ -607,7 +607,7 @@ build); this file is the fuller human record.
 
 ### Changed
 - Limit messages now say when the limit clears and how many credits are left today. On the slow
-  lane, the message explains the hourly limit and points to freepi.ai/extra-credits.
+  lane, the message explains the hourly limit and points to the extra-credits page.
 - A session-conflict message keeps its `/close-other-session` hint.
 
 ## [0.4.7] - 2026-10-20
@@ -671,7 +671,7 @@ build); this file is the fuller human record.
 - A credits meter ("<n> credits") in the footer status bar. If you have bought credits, it reads
   "<free> + <bought> credits".
 - A warning line when 10% or less of your daily credits are left, and another when you are in the
-  slow lane. Each links to freepi.ai/buy.
+  slow lane. Each links to the buy page.
 - `/usage` now shows "X / Y credits left today" with the refill time, the slow-lane line when it
   applies, and a final "buy more credits: /buy-credits" line.
 
