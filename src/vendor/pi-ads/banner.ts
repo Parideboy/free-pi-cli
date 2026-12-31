@@ -6,7 +6,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AdNextResponse } from "@freepi/shared";
 import type { Config } from "./config";
 import type { AdsDeps, AdTrigger } from "./api";
-import { noteRenderedAd } from "./turn";
+import { noteAdOnScreen, noteRenderedAd } from "./turn";
 import { fetchAdNext, fireGravityImpression, postImpression } from "./api";
 import type { AdScreen } from "./screen";
 import { adWidget } from "./style";
@@ -27,6 +27,8 @@ export interface BannerRendererOptions {
 export interface BannerRenderer {
   /** The ad with this click token was presented by the host UI: earn this turn's completion token. */
   confirmAdViewed(clickToken: string): boolean;
+  /** The ad is on screen (host UI) but not counted as a viewed impression/token. */
+  confirmAdOnScreen(clickToken: string): boolean;
   /** Report the impression (and fire Gravity's pixel) for an ad presented by the host UI, once. */
   reportAdImpression(deps: AdsDeps, clickToken: string): Promise<boolean>;
   /** Fetch + show the banner slot. The widget lays itself out at the width pi renders it at. */
@@ -53,6 +55,11 @@ export function createBannerRenderer(opts: BannerRendererOptions = {}): BannerRe
     confirmAdViewed(clickToken) {
       if (!shownAd(clickToken)) return false;
       noteRenderedAd(clickToken);
+      return true;
+    },
+    confirmAdOnScreen(clickToken) {
+      if (!shownAd(clickToken)) return false;
+      noteAdOnScreen();
       return true;
     },
     async reportAdImpression(deps, clickToken) {

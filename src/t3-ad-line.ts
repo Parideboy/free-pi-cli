@@ -59,7 +59,7 @@ export async function t3LastViewedAt(database: string, sessionFile: string): Pro
 }
 
 export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Promise<number | undefined>; pollMs?: number }) {
-  let confirm: ((clickToken: string) => Promise<boolean>) | undefined;
+  let confirm: ((clickToken: string) => void) | undefined;
   let waiting: { token: string; since: number; sessionFile: string } | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let checking = false;
@@ -81,8 +81,8 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
       const viewed = await opts.lastViewedAt(ad.sessionFile);
       if (waiting !== ad || viewed === undefined || viewed < ad.since + MIN_VISIBLE_MS) return;
       stop();
-      const ok = await confirm?.(ad.token);
-      settleWaiters(ok === true);
+      confirm?.(ad.token);
+      settleWaiters(true);
     } finally {
       checking = false;
     }
@@ -103,7 +103,7 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
       timer = setInterval(() => void check(), opts.pollMs ?? POLL_MS);
       timer.unref?.();
     },
-    onConfirm(fn: (clickToken: string) => Promise<boolean>): void {
+    onConfirm(fn: (clickToken: string) => void): void {
       confirm = fn;
     },
     /** Resolves true once the current ad line is confirmed viewed, false when no ad can be shown or the wait times out. */

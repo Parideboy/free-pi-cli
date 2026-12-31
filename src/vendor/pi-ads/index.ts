@@ -10,7 +10,7 @@ import type { AdScreen } from "./screen";
 import { renderMeter } from "./meter";
 import { isByoModel, isFreePiRequest } from "./byo";
 import { BYO_INPUT_ENTRY, byoInputData, latestPairIsPrivate } from "./api";
-import { TURN_HEADER, createTurnHeaderExtension, currentTurnId, setByoRun, startTurn, takeRenderedAdToken } from "./turn";
+import { TURN_HEADER, awaitAdView, createTurnHeaderExtension, currentTurnId, setAdViewGate, setByoRun, startTurn, takeRenderedAdToken } from "./turn";
 import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, AD_TOKEN_HEADER, type MeResponse } from "@freepi/shared";
 
 export { createTurnHeaderExtension, awaitAdView, setAdViewGate };
@@ -121,7 +121,7 @@ export function createAdsExtension(opts: CreateAdsExtensionOptions): InlineExten
       const screen: AdScreen = {};
       const banner = createBannerRenderer({ onBannerAd: opts.onBannerAd, isActive: () => !stopped, screen });
       opts.app?.onConfirm((token) => {
-        if (banner.confirmAdViewed(token)) void banner.reportAdImpression(deps, token);
+        banner.confirmAdOnScreen(token);
       });
       const inline = createInlineRenderer(screen);
       // Cadence: one /ads/next request per new user message (Gravity: "call this for each user query"), never awaited by the model

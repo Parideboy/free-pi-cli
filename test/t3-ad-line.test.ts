@@ -40,7 +40,7 @@ describe("counting a view", () => {
     } as never;
     const ad = (token: string) => ({ ad_id: `ad-${token}`, click_token: token, click_url: "https://example.com", creative: { headline: token, body: "", cta: "" } }) as never;
     const t3 = createT3AdLine({ lastViewedAt: async () => viewed(), pollMs: 5 });
-    t3.onConfirm(async (token) => (confirmed.push(token), true));
+    t3.onConfirm((token) => { confirmed.push(token); });
     cleanup = () => t3.present(undefined, ctx);
     return { t3, ctx, ad, confirmed, status };
   }
