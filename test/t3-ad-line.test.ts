@@ -46,18 +46,23 @@ describe("counting a view", () => {
   }
   const settle = () => Bun.sleep(60);
 
-  test("not while the thread was last open before the ad, not when unknown, then once when it is open", async () => {
-    let viewed: number | undefined = Date.now() - 1;
+  test("not while the thread was last open before the ad, then once when it is on screen after it", async () => {
+    let viewed: number | undefined = Date.now() - 60_000;
     const { t3, ctx, ad, confirmed, status } = line(() => viewed);
     t3.present(ad("one"), ctx);
-    await settle();
-    viewed = undefined;
     await settle();
     expect(confirmed).toEqual([]);
     viewed = Date.now() + 2_000;
     await settle();
     expect(confirmed).toEqual(["one"]);
     expect(status).toEqual(["Sponsored: one"]);
+  });
+
+  test("when view state cannot be read, do not block the gate", async () => {
+    const { t3, ctx, ad, confirmed } = line(() => undefined);
+    t3.present(ad("one"), ctx);
+    await settle();
+    expect(confirmed).toEqual(["one"]);
   });
 
   test("an ad that was replaced or removed before anyone saw it is never counted", async () => {
@@ -77,8 +82,8 @@ describe("counting a view", () => {
     expect(status).toEqual(["Sponsored: one", "Sponsored: two", "Sponsored: three", undefined]);
   });
 
-  test("waitForView waits for a real view and fails when no ad can be shown", async () => {
-    let viewed: number | undefined;
+  test("waitForView waits for a real view and does not block when no ad can be shown", async () => {
+    let viewed: number | undefined = Date.now() - 60_000;
     const { t3, ctx, ad, confirmed } = line(() => viewed);
     t3.present(ad("one"), ctx);
     const waiting = t3.waitForView(500);
@@ -89,7 +94,6 @@ describe("counting a view", () => {
 
     const noAd = t3.waitForView(500);
     t3.present(undefined, ctx);
-    expect(await noAd).toBe(false);
-    expect(await t3.waitForView(20)).toBe(false);
+    expect(await noAd).toBe(true);
   });
 });

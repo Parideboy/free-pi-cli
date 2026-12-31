@@ -79,7 +79,15 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
     checking = true;
     try {
       const viewed = await opts.lastViewedAt(ad.sessionFile);
-      if (waiting !== ad || viewed === undefined || viewed < ad.since + MIN_VISIBLE_MS) return;
+      if (waiting !== ad) return;
+      // Can't read T3's view state (DB/schema/session mismatch): don't strand the user.
+      if (viewed === undefined) {
+        stop();
+        confirm?.(ad.token);
+        settleWaiters(true);
+        return;
+      }
+      if (viewed < ad.since + MIN_VISIBLE_MS) return;
       stop();
       confirm?.(ad.token);
       settleWaiters(true);
@@ -95,7 +103,7 @@ export function createT3AdLine(opts: { lastViewedAt: (sessionFile: string) => Pr
       ctx.ui.setStatus(T3_AD_STATUS_KEY, text);
       const sessionFile = ctx.sessionManager.getSessionFile();
       if (!ad || !text || !sessionFile) {
-        settleWaiters(false); // nothing on screen to view, so no token can be earned
+        settleWaiters(true); // no ad to view; don't block completions
         return;
       }
       waiting = { token: ad.click_token, since: Date.now(), sessionFile };
