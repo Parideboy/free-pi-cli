@@ -12,7 +12,30 @@ let byoRun = false;
 
 /** click_token of the ad just rendered, not yet sent on a completion (#1931). Sent once, then cleared. */
 let renderedAdToken: string | undefined;
-export const noteRenderedAd = (clickToken: string): void => void (renderedAdToken = clickToken);
+/** Whether a viewed ad has already earned this turn its token, even after takeRenderedAdToken() consumed it. */
+let adViewConfirmedThisTurn = false;
+/** Set when a host UI (T3 Code's status line) can only count a view after the thread is on screen. */
+let adViewGate: (() => Promise<boolean>) | undefined;
+export function setAdViewGate(fn?: () => Promise<boolean>): void {
+  adViewGate = fn;
+}
+export const noteRenderedAd = (clickToken: string): void => {
+  renderedAdToken = clickToken;
+  adViewConfirmedThisTurn = true;
+};
+
+/**
+ * Before the first completion of a turn, wait for the host UI to confirm the ad was actually viewed (like Freepi's
+ * official DeepSeek Harness ad bar, which refuses messages while covered or in the background). No tokenless request
+ * is sent to Freepi's completion endpoint.
+ */
+export async function awaitAdView(): Promise<void> {
+  if (!adViewGate || adViewConfirmedThisTurn) return;
+  const ok = await adViewGate();
+  if (!ok) {
+    throw new Error("Refused: Freepi's Sponsored line is not on screen in this T3 Code thread. Open the thread so the ad is visible, then send your message again. Nothing was sent.");
+  }
+}
 
 /** The token to send on this request, once; both the main and subagent header hooks call this. */
 export function takeRenderedAdToken(): string | undefined {
@@ -23,6 +46,7 @@ export function takeRenderedAdToken(): string | undefined {
 
 export function startTurn(): string {
   current = crypto.randomUUID();
+  adViewConfirmedThisTurn = false;
   return current;
 }
 export const currentTurnId = (): string | undefined => current;

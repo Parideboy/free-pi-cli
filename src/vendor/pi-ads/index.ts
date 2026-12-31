@@ -13,7 +13,7 @@ import { BYO_INPUT_ENTRY, byoInputData, latestPairIsPrivate } from "./api";
 import { TURN_HEADER, createTurnHeaderExtension, currentTurnId, setByoRun, startTurn, takeRenderedAdToken } from "./turn";
 import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, AD_TOKEN_HEADER, type MeResponse } from "@freepi/shared";
 
-export { createTurnHeaderExtension };
+export { createTurnHeaderExtension, awaitAdView, setAdViewGate };
 export { BYO_PROVIDER_IDS, freePiRequestScope, isByoModel, isByoProvider, isFreePiRequest } from "./byo";
 export { BYO_INPUT_ENTRY, BYO_SUMMARY_ENTRY, latestPairIsPrivate, privateMessageIndexes } from "./api";
 
