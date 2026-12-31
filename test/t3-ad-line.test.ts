@@ -1,5 +1,5 @@
-// Ads in a T3 Code thread: which runs show one, what the line says, and when it is confirmed shown.
-import { describe, expect, test } from "bun:test";
+// Ads in a T3 Code thread: which runs show one, what the line says, and when a view counts.
+import { afterEach, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { createT3AdLine, T3_AD_STATUS_KEY, t3AdText, t3Database } from "../src/t3-ad-line";
 
@@ -27,23 +27,69 @@ test("the line is labeled, single-line and free of escapes and logo art", () => 
   expect(t3AdText({ headline: "", body: "", cta: "Go" } as never)).toBeUndefined();
 });
 
-describe("confirming the ad line", () => {
-  test("confirming happens on present, so an unseen thread behaves like a seen one", () => {
+describe("counting a view", () => {
+  let cleanup = () => {};
+  afterEach(() => cleanup());
+
+  function line(viewed: () => number | undefined) {
     const confirmed: string[] = [];
     const status: (string | undefined)[] = [];
     const ctx = {
       ui: { setStatus: (key: string, text: string | undefined) => void (key === T3_AD_STATUS_KEY && status.push(text)) },
+      sessionManager: { getSessionFile: () => "/s/a.jsonl" },
     } as never;
-    const ad = (token: string) => ({ ad_id: `ad-${token}`, click_token: token, creative: { headline: token, body: "", cta: "" } }) as never;
-    const t3 = createT3AdLine();
-    t3.onConfirm((token) => confirmed.push(token));
+    const ad = (token: string) => ({ ad_id: `ad-${token}`, click_token: token, click_url: "https://example.com", creative: { headline: token, body: "", cta: "" } }) as never;
+    const t3 = createT3AdLine({ lastViewedAt: async () => viewed(), pollMs: 5 });
+    t3.onConfirm(async (token) => (confirmed.push(token), true));
+    cleanup = () => t3.present(undefined, ctx);
+    return { t3, ctx, ad, confirmed, status };
+  }
+  const settle = () => Bun.sleep(60);
 
+  test("not while the thread was last open before the ad, not when unknown, then once when it is open", async () => {
+    let viewed: number | undefined = Date.now() - 1;
+    const { t3, ctx, ad, confirmed, status } = line(() => viewed);
+    t3.present(ad("one"), ctx);
+    await settle();
+    viewed = undefined;
+    await settle();
+    expect(confirmed).toEqual([]);
+    viewed = Date.now() + 2_000;
+    await settle();
+    expect(confirmed).toEqual(["one"]);
+    expect(status).toEqual(["Sponsored: one"]);
+  });
+
+  test("an ad that was replaced or removed before anyone saw it is never counted", async () => {
+    let viewed: number | undefined;
+    const { t3, ctx, ad, confirmed, status } = line(() => viewed);
     t3.present(ad("one"), ctx);
     t3.present(ad("two"), ctx);
+    viewed = Date.now() + 2_000;
+    await settle();
+    expect(confirmed).toEqual(["two"]);
+    viewed = undefined;
+    t3.present(ad("three"), ctx);
     t3.present(undefined, ctx);
-    t3.present({ click_token: "blank", creative: { headline: "", body: "", cta: "" } } as never, ctx);
+    viewed = Date.now() + 9_000;
+    await settle();
+    expect(confirmed).toEqual(["two"]);
+    expect(status).toEqual(["Sponsored: one", "Sponsored: two", "Sponsored: three", undefined]);
+  });
 
-    expect(confirmed).toEqual(["one", "two"]);
-    expect(status).toEqual(["Sponsored: one", "Sponsored: two", undefined, undefined]);
+  test("waitForView waits for a real view and fails when no ad can be shown", async () => {
+    let viewed: number | undefined;
+    const { t3, ctx, ad, confirmed } = line(() => viewed);
+    t3.present(ad("one"), ctx);
+    const waiting = t3.waitForView(500);
+    expect(await Promise.race([waiting.then(() => "done"), Bun.sleep(40).then(() => "waiting")])).toBe("waiting");
+    viewed = Date.now() + 2_000;
+    expect(await waiting).toBe(true);
+    expect(confirmed).toEqual(["one"]);
+
+    const noAd = t3.waitForView(500);
+    t3.present(undefined, ctx);
+    expect(await noAd).toBe(false);
+    expect(await t3.waitForView(20)).toBe(false);
   });
 });

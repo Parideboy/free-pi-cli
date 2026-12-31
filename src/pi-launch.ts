@@ -14,7 +14,7 @@ import {
   UserMessageComponent,
 } from "@earendil-works/pi-coding-agent";
 import { Spacer, visibleWidth } from "@earendil-works/pi-tui";
-import { BYO_PROVIDER_IDS, createAdsExtension, createSubagentHeartbeatExtension, createTurnHeaderExtension, isByoProvider, isFreePiRequest } from "@freepi/pi-ads";
+import { BYO_PROVIDER_IDS, createAdsExtension, createSubagentHeartbeatExtension, createTurnHeaderExtension, isByoProvider, isFreePiRequest, setAdViewGate } from "@freepi/pi-ads";
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { adOptOutHeaders, buildDirectTimpProviderConfig, buildProviderConfig, webSearchAdHeaders, completionsBaseUrl, DEFENSE_PROVIDER_NAME, HTTP_IDLE_TIMEOUT_MS, MODEL_ID, PRIVATE_PROVIDER_NAME, PROVIDER_NAME, SAFE_TOOLS, splitCatalogModels, TIMP_PROVIDER_NAME, type CatalogModel } from "./provider";
@@ -118,7 +118,7 @@ import { chatCacheKey, sameKey } from "./chat-cache";
 import { brandMcpSignIn } from "./mcp-command";
 import { isSessionPath } from "./cli-args";
 import { type HeadlessLaunch, runHeadless } from "./headless";
-import { createT3AdLine, t3Database } from "./t3-ad-line";
+import { createT3AdLine, t3Database, t3LastViewedAt } from "./t3-ad-line";
 import { decideProjectTrust, decideProjectTrustInteractive, projectTrustForCwd } from "./project-trust";
 import { formatLowAllowanceCard, suppressCardOnAllowanceMismatch, reportRefillCardShown, type RefillCardSession } from "./refill-card";
 import { getAllowanceCache, onAllowanceChange, updateAllowanceCache } from "./allowance-counter";
@@ -735,7 +735,10 @@ export function buildRuntimeOptions(
 
   // A T3 Code thread has a line to show ads in; other --mode runs have no place for one.
   const t3 = opts.headless && t3Database(opts.headless);
-  const t3AdLine = t3 ? createT3AdLine() : undefined;
+  const t3AdLine = t3 ? createT3AdLine({ lastViewedAt: (file) => t3LastViewedAt(t3, file) }) : undefined;
+  // No completion goes out until that line was actually viewed in the thread (Freepi serves a message only
+  // while the ad is on screen, the same rule as dsh-free-pi-official's ad bar).
+  setAdViewGate(t3AdLine ? () => t3AdLine.waitForView() : undefined);
   // U7: banner/inline ads + usage meter, registered as UI-only hooks.
   const adsExtension = createAdsExtension({
     initialMe: startupMeOnce(),

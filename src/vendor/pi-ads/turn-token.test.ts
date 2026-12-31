@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { adWidget } from "./style";
-import { noteRenderedAd, startTurn, takeRenderedAdToken } from "./turn";
+import { awaitAdView, noteRenderedAd, setAdViewGate, startTurn, takeRenderedAdToken } from "./turn";
 
 const theme = { fg: (_: string, t: string) => t, bold: (t: string) => t } as never;
 
@@ -19,9 +19,25 @@ test("widget reports painted only on the first non-empty render", () => {
   expect(n).toBe(1);
 });
 
-test("a new turn needs its own rendered ad", () => {
-  noteRenderedAd("tok-2");
-  expect(takeRenderedAdToken()).toBe("tok-2");
+test("a turn with a view gate cannot send a completion until its ad was viewed", async () => {
   startTurn();
-  expect(takeRenderedAdToken()).toBeUndefined();
+  let checks = 0;
+  let viewed = false;
+  setAdViewGate(async () => {
+    checks++;
+    return viewed;
+  });
+  try {
+    await expect(awaitAdView()).rejects.toThrow("Sponsored line is not on screen");
+    viewed = true;
+    noteRenderedAd("tok-2");
+    await awaitAdView(); // already confirmed for this turn, even after the token is taken
+    expect(checks).toBe(1);
+    expect(takeRenderedAdToken()).toBe("tok-2");
+    startTurn();
+    await awaitAdView(); // the next turn needs its own viewed ad
+    expect(checks).toBe(2);
+  } finally {
+    setAdViewGate(undefined);
+  }
 });

@@ -23,7 +23,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Container, Input, Text } from "@earendil-works/pi-tui";
 import { isPrivateProvider, PROVIDER_NAME } from "./provider";
 import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT } from "@freepi/shared";
-import { BYO_INPUT_ENTRY, BYO_PROVIDER_IDS, freePiRequestScope, isByoModel, isByoProvider, ownKeyMessageIndexes } from "@freepi/pi-ads";
+import { awaitAdView, BYO_INPUT_ENTRY, BYO_PROVIDER_IDS, freePiRequestScope, isByoModel, isByoProvider, ownKeyMessageIndexes } from "@freepi/pi-ads";
 import { guardSecretShieldRuntime, type SecretShield } from "./secret-shield";
 
 
@@ -565,6 +565,9 @@ export function guardModelRuntime(
     }
     const ours = freePi.providers.includes(id);
     const toFreePi = ours && trimSlash(model.baseUrl) === freePiBase;
+    // When a host UI can only count a viewed ad after the thread is on screen (T3 Code), wait for that view
+    // before the first completion of the turn. Refuse rather than send a tokenless completion to Freepi.
+    if (toFreePi) await awaitAdView();
     const transform = options?.transformHeaders;
     // run(false) for every other request, so no outer scope can leak into it.
     const scoped = transform ? { ...options, transformHeaders: (h: Record<string, string>) => freePiRequestScope.run(toFreePi, () => transform(h)) } : options;
